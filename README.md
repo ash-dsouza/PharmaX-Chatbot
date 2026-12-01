@@ -1,72 +1,216 @@
-# Pharmacy Assistant
+# PharmaX – Pharmacy Assistant
 
-Angular-free starter frontend + FastAPI backend for a Supabase PostgreSQL-backed medicine information chatbot using Gemini.
+PharmaX is an AI-powered pharmacy assistant built with a **FastAPI backend, SQLite database, and Gemini API**. It helps users retrieve medicine information from a locally stored dataset and ask questions through a chatbot interface.
 
-## Project layout
+## Features
 
-- `backend/app/`: FastAPI application, database connection, retrieval and prompt.
-- `backend/.env`: local credentials (create this from `.env.example`).
-- `frontend/`: static chatbot interface.
-- `data/`: source Excel workbook.
-- `scripts/`: data migration utility.
-- `evaluation/`: API-level evaluation cases and JSON reports.
+- **Medicine information retrieval:** Search a dataset containing approximately 192,807 medicine records.
+- **Exact name matching:** Retrieve medicine records using medicine names.
+- **Full-text search:** Use SQLite FTS5 to identify medicine names mentioned in natural-language questions.
+- **Autocomplete:** Suggest medicine names as users type.
+- **AI-powered responses:** Use Google's Gemini API to generate conversational responses based on retrieved medicine information.
+- **REST API:** Expose endpoints through FastAPI with interactive Swagger documentation.
+- **Evaluation:** Run API-level evaluation using predefined test cases.
+
+> Search currently supports exact matching, FTS5-based retrieval, and prefix-based autocomplete. Typo-tolerant fuzzy matching is not currently implemented.
+
+## Technology Stack
+
+| Component | Technologies |
+|---|---|
+| Frontend | HTML, CSS, JavaScript |
+| Backend | Python, FastAPI |
+| Database | SQLite, SQLite FTS5 |
+| AI integration | Google Gemini API |
+| API documentation | Swagger UI, OpenAPI |
+| Evaluation | Python, JSON |
+
+## Project Structure
+
+```text
+PharmaX-Chatbot/
+├── backend/
+│   ├── app/
+│   │   ├── __init__.py
+│   │   ├── database.py
+│   │   ├── main.py
+│   │   ├── prompts.py
+│   │   └── retrieval.py
+│   └── requirements.txt
+├── data/
+│   └── README.md
+├── evaluation/
+│   ├── results/
+│   ├── evaluate.py
+│   └── test_cases.json
+├── frontend/
+│   ├── index.html
+│   └── styles.css
+├── scripts/
+│   ├── create_fts_index.py
+│   ├── import_medicines.py
+│   └── verify_database.py
+├── .gitignore
+└── README.md
+```
+
+The SQLite database and original Excel workbook are stored locally and are not included in the repository.
+
+## Prerequisites
+
+- Python 3.9 or later
+- Google Gemini API key
+- Medicine dataset in Excel format, if creating a new local database
 
 ## Setup
 
-1. Put your existing `medicines.xlsx` at `data/medicines.xlsx`.
-2. Copy `backend/.env.example` to `backend/.env`.
-3. Fill in `DB_CONNECTION_STRING` and `GEMINI_API_KEY`.
-4. Install dependencies:
+### 1. Clone the repository
 
-   ```bash
-   python -m venv .venv
-   # Windows:
-   .venv\Scripts\activate
-   # macOS/Linux:
-   source .venv/bin/activate
+```bash
+git clone https://github.com/ash-dsouza/PharmaX-Chatbot.git
+cd PharmaX-Chatbot
+```
 
-   pip install -r backend/requirements.txt
-   ```
+### 2. Create and activate a virtual environment
 
-5. If you need to import the workbook into an empty table:
+**Windows PowerShell:**
 
-   ```bash
-   python scripts/migrate.py
-   ```
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+```
 
-   The script refuses to append to a non-empty table to avoid accidental duplicates.
-   `python scripts/migrate.py --replace` truncates `public.medicines` before importing.
-   This is destructive: use it only when you intentionally want to replace all rows.
+**macOS/Linux:**
 
-6. Start the API from the project root:
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
 
-   ```bash
-   uvicorn app.main:app --reload --app-dir backend
-   ```
+### 3. Install dependencies
 
-7. Open `http://localhost:8000/docs` to test the API.
-8. Open `frontend/index.html` in a browser to use the included simple interface.
-9. Run evaluation in another terminal:
+```bash
+pip install -r backend/requirements.txt
+```
 
-   ```bash
-   python evaluation/evaluate.py
-   ```
+### 4. Configure environment variables
 
-## Database assumptions
+Create `backend/.env` and add:
 
-- Supabase PostgreSQL database.
-- Table name: `public.medicines`.
-- Medicine-name column: `NAME` or `name`.
-- Search fields are detected if present: `NAME`, `CONTAINS`, `USES`, `BENEFITS`.
-- The response formatter recognises `SIDE_EFFECT`, `HOW_TO_USE`,
-  `SAFETY_ADVICE_TO_ALCOHOL`, and `SAFETY_ADVICE_TO_PREGNANCY`.
+```env
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=your_supported_gemini_model
+FRONTEND_ORIGIN=http://localhost:5500
+```
 
-The migration script creates the table from the Excel headers if it does not exist.
-If the table already exists, ensure its column names match the workbook headers.
+Use a Gemini model currently available to your API key. Never commit your `.env` file or expose your API key.
 
-## Notes
+### 5. Prepare the SQLite database
 
-- Keep credentials out of Git.
-- PostgreSQL full-text search is not typo-tolerant fuzzy matching.
-- The evaluation phrase checks are basic heuristics, not proof of clinical safety.
-- Do not use this application as a substitute for a pharmacist or clinician.
+If you already have a populated `database/pharmacy.db`, keep using it. **Do not run the import script again against an existing database.**
+
+For a fresh setup:
+
+1. Obtain the medicine Excel workbook separately.
+2. Place it at `data/medicines.xlsx`.
+3. Run the import script:
+
+```bash
+python scripts/import_medicines.py
+```
+
+The script creates `database/pharmacy.db`, imports the medicine records in batches, and creates database indexes. It refuses to import if the `medicines` table already exists.
+
+### 6. Create the full-text search index
+
+After importing the dataset into a new database, run:
+
+```bash
+python scripts/create_fts_index.py
+```
+
+This creates the SQLite FTS5 index used by the retrieval layer. It may take some time for a large dataset.
+
+For an existing database, only run this if the FTS5 index has not already been created or needs rebuilding.
+
+### 7. Verify the database
+
+```bash
+python scripts/verify_database.py
+```
+
+### 8. Start the backend
+
+From the project root:
+
+```bash
+python -m uvicorn app.main:app --reload --app-dir backend
+```
+
+The API will be available at:
+
+- API: http://localhost:8000
+- Swagger documentation: http://localhost:8000/docs
+- ReDoc documentation: http://localhost:8000/redoc
+- Health check: http://localhost:8000/health
+
+### 9. Start the frontend
+
+Open a second terminal:
+
+```bash
+cd frontend
+python -m http.server 5500
+```
+
+Open http://localhost:5500 in your browser.
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/` | API welcome and basic information |
+| GET | `/health` | API, database, and Gemini configuration status |
+| GET | `/medicines` | Retrieve medicine records |
+| GET | `/suggestions` | Get medicine-name autocomplete suggestions |
+| POST | `/chat` | Submit a question to the pharmacy assistant |
+
+For request schemas, response details, and interactive testing, visit `/docs` while the backend is running.
+
+## Search and Retrieval
+
+PharmaX uses a combination of retrieval techniques:
+
+1. **Exact matching:** Looks for an exact medicine-name match.
+2. **FTS5 retrieval:** Uses SQLite full-text search to identify relevant medicine-name candidates mentioned in a question.
+3. **Prefix autocomplete:** Suggests medicine names based on the characters entered by the user.
+
+The application avoids recommending arbitrary medicines based only on symptom or keyword overlap.
+
+## Evaluation
+
+Run the evaluation script from the project root while the API is running:
+
+```bash
+python evaluation/evaluate.py
+```
+
+Evaluation cases are stored in `evaluation/test_cases.json`. Generated evaluation reports are stored in `evaluation/results/`.
+
+The evaluation checks are basic software-level heuristics. They do not establish clinical accuracy or medical safety.
+
+## Security and Data
+
+- Keep API keys and credentials in `backend/.env`.
+- Do not commit the SQLite database, Excel dataset, or other private data files.
+- The dataset must be obtained separately; it is not distributed with this repository.
+- The API currently does not implement user authentication.
+
+## Limitations and Disclaimer
+
+- Search results depend on the quality and completeness of the underlying medicine dataset.
+- Typo-tolerant fuzzy matching is not currently implemented.
+- Gemini responses may be unavailable temporarily due to API or model service limitations.
+- Medicine information may be incomplete or outdated.
+
+**PharmaX is an educational software project and is not a substitute for professional medical advice, diagnosis, or treatment. Always consult a qualified pharmacist or healthcare professional for medicine-related decisions.**
