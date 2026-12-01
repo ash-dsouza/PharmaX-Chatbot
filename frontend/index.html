@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Pharmacy Assistant</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <button id="launcher-btn" class="chat-launcher-btn"
+            type="button" aria-label="Open pharmacy assistant">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"/>
+        </svg>
+    </button>
+
+    <section id="chat-window" class="chat-widget" aria-label="Pharmacy assistant">
+        <header class="chat-header">
+            <span>💊 Live AI Pharmacy Assistant</span>
+            <button id="close-btn" class="close-widget-btn"
+                    type="button" aria-label="Close chat">&times;</button>
+        </header>
+
+        <div class="chat-messages" id="chat-messages" aria-live="polite">
+            <div class="message bot-message">
+                Hello! Enter a medicine name to look up information from the medicine database.
+            </div>
+        </div>
+
+        <div class="chat-input-wrapper">
+            <div id="suggestions-box" class="autocomplete-suggestions"></div>
+            <div class="chat-input-area">
+                <input type="text" id="user-input"
+                       placeholder="Enter a medicine name..."
+                       autocomplete="off" maxlength="2000">
+                <button id="send-btn" type="button">Send</button>
+            </div>
+        </div>
+    </section>
+
+    <script>
+        const API_BASE = "http://127.0.0.1:8000";
+        const launcherBtn = document.getElementById("launcher-btn");
+        const chatWindow = document.getElementById("chat-window");
+        const closeBtn = document.getElementById("close-btn");
+        const messageContainer = document.getElementById("chat-messages");
+        const userInput = document.getElementById("user-input");
+        const sendBtn = document.getElementById("send-btn");
+        const suggestionsBox = document.getElementById("suggestions-box");
+        const sessionId = "session_" + Math.random().toString(36).slice(2, 9);
+
+        let suggestionRequest;
+
+        launcherBtn.addEventListener("click", () => chatWindow.classList.add("active"));
+        closeBtn.addEventListener("click", () => chatWindow.classList.remove("active"));
+
+        function appendMessage(message, sender) {
+            const messageDiv = document.createElement("div");
+            messageDiv.classList.add("message", `${sender}-message`);
+            // textContent avoids rendering model output as executable HTML.
+            messageDiv.textContent = message;
+            messageContainer.appendChild(messageDiv);
+            messageContainer.scrollTop = messageContainer.scrollHeight;
+        }
+
+        function showSuggestions(items) {
+            suggestionsBox.replaceChildren();
+
+            items.forEach((item) => {
+                const option = document.createElement("button");
+                option.type = "button";
+                option.className = "suggestion-item";
+                option.textContent = item;
+                option.addEventListener("click", () => {
+                    userInput.value = item;
+                    suggestionsBox.style.display = "none";
+                    handleSend();
+                });
+                suggestionsBox.appendChild(option);
+            });
+
+            suggestionsBox.style.display = items.length ? "block" : "none";
+        }
+
+        userInput.addEventListener("input", async () => {
+            const query = userInput.value.trim();
+
+            if (suggestionRequest) suggestionRequest.abort();
+
+            if (query.length < 2) {
+                showSuggestions([]);
+                return;
+            }
+
+            suggestionRequest = new AbortController();
+
+            try {
+                const response = await fetch(
+                    `${API_BASE}/suggestions?q=${encodeURIComponent(query)}`,
+                    { signal: suggestionRequest.signal }
+                );
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                const items = await response.json();
+                showSuggestions(Array.isArray(items) ? items : []);
+            } catch (error) {
+                if (error.name !== "AbortError") {
+                    console.error("Suggestion error:", error);
+                    showSuggestions([]);
+                }
+            }
+        });
+
+        document.addEventListener("click", (event) => {
+            if (!userInput.contains(event.target) &&
+                !suggestionsBox.contains(event.target)) {
+                suggestionsBox.style.display = "none";
+            }
+        });
+
+        async function handleSend() {
+            const message = userInput.value.trim();
+            if (!message || sendBtn.disabled) return;
+
+            showSuggestions([]);
+            appendMessage(message, "user");
+            userInput.value = "";
+            sendBtn.disabled = true;
+            sendBtn.textContent = "…";
+
+            try {
+                const response = await fetch(`${API_BASE}/chat`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ message, session_id: sessionId })
+                });
+
+                const data = await response.json();
+                if (!response.ok) {
+                    throw new Error(data.detail || `HTTP ${response.status}`);
+                }
+
+                appendMessage(data.response || "No response received.", "bot");
+
+                if (data.suggestions && data.suggestions.length) {
+                    showSuggestions(data.suggestions);
+                }
+            } catch (error) {
+                console.error("Chat request error:", error);
+                appendMessage(
+                    `Unable to communicate with the assistant: ${error.message}`,
+                    "bot"
+                );
+            } finally {
+                sendBtn.disabled = false;
+                sendBtn.textContent = "Send";
+            }
+        }
+
+        sendBtn.addEventListener("click", handleSend);
+        userInput.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") handleSend();
+        });
+    </script>
+</body>
+</html>
